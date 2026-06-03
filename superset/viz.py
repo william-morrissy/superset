@@ -28,6 +28,7 @@ import dataclasses
 import logging
 import math
 from collections import defaultdict, OrderedDict
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from itertools import product
 from typing import Any, cast, Optional, TYPE_CHECKING
@@ -1679,9 +1680,9 @@ class DeckGLMultiLayer(BaseViz):
             form_data = slc.form_data
             form_data = self._apply_layer_filtering(form_data, layer_index)
 
-            viz_type_name = form_data.get("viz_type")
+            viz_type_name: str | None = form_data.get("viz_type")
             viz_class = viz_types.get(viz_type_name)
-            if not viz_class:
+            if not viz_class or not isinstance(viz_type_name, str):
                 continue  # skip unknown viz types
 
             viz_instance = viz_class(datasource=slc.datasource, form_data=form_data)
@@ -2731,12 +2732,16 @@ class PartitionViz(NVD3TimeSeriesViz):
         times.sort()
         until = times[len(times) - 1]
         since = times[0]
+
         # Function describing how to calculate the difference
-        func = {
+        def _pct_series(a: Any, b: Any, fill_value: Any = 0) -> Any:
+            return a.div(b, fill_value=fill_value) - 1
+
+        func: list[Callable[..., Any]] = {
             "point_diff": [pd.Series.sub, lambda a, b, fill_value: a - b],
             "point_factor": [pd.Series.div, lambda a, b, fill_value: a / float(b)],
             "point_percent": [
-                lambda a, b, fill_value=0: a.div(b, fill_value=fill_value) - 1,
+                _pct_series,
                 lambda a, b, fill_value: a / float(b) - 1,
             ],
         }[time_op]
