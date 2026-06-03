@@ -26,9 +26,9 @@ describe('AnchorLink', () => {
     dashboardId: 10,
   };
 
-  const globalLocation = window.location;
+  const originalHash = window.location.hash;
   afterEach(() => {
-    window.location = globalLocation;
+    window.location.hash = originalHash;
   });
 
   test('should scroll the AnchorLink into view upon mount if id matches hash', async () => {
