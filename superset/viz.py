@@ -829,9 +829,9 @@ class CalHeatmapViz(BaseViz):
         elif domain == "week":
             range_ = diff_delta.years * 53 + diff_delta.weeks + 1
         elif domain == "day":
-            range_ = diff_secs // (24 * 60 * 60) + 1  # type: ignore
+            range_ = int(diff_secs // (24 * 60 * 60)) + 1
         else:
-            range_ = diff_secs // (60 * 60) + 1  # type: ignore
+            range_ = int(diff_secs // (60 * 60)) + 1
 
         return {
             "data": data,
@@ -909,7 +909,8 @@ class BubbleViz(NVD3Viz):
         df["y"] = df[[utils.get_metric_name(self.y_metric)]]
         df["size"] = df[[utils.get_metric_name(self.z_metric)]]
         df["shape"] = "circle"
-        df["group"] = df[[get_column_name(self.series)]]  # type: ignore
+        series_col = cast(Column, self.series)
+        df["group"] = df[[get_column_name(series_col)]]
 
         series: dict[Any, list[Any]] = defaultdict(list)
         for row in df.to_dict(orient="records"):
@@ -1278,7 +1279,9 @@ class CountryMapViz(BaseViz):
     def get_data(self, df: pd.DataFrame) -> VizData:
         if df.empty:
             return None
-        cols = get_column_names([self.form_data.get("entity")])  # type: ignore
+        entity = self.form_data.get("entity")
+        assert entity is not None
+        cols = get_column_names([entity])
         metric = self.metric_labels[0]
         cols += [metric]
         ndf = df[cols]
@@ -1311,7 +1314,9 @@ class WorldMapViz(BaseViz):
         # pylint: disable=import-outside-toplevel
         from superset.examples import countries
 
-        cols = get_column_names([self.form_data.get("entity")])  # type: ignore
+        entity = self.form_data.get("entity")
+        assert entity is not None
+        cols = get_column_names([entity])
         metric = utils.get_metric_name(self.form_data["metric"])
         secondary_metric = (
             utils.get_metric_name(self.form_data["secondary_metric"])
@@ -1483,12 +1488,13 @@ class MapboxViz(BaseViz):
         has_custom_metric = label_col is not None and len(label_col) > 0
         metric_col = [None] * len(df.index)
         if has_custom_metric:
-            if label_col[0] == self.form_data.get("all_columns_x"):  # type: ignore
+            assert label_col is not None
+            if label_col[0] == self.form_data.get("all_columns_x"):
                 metric_col = df[self.form_data.get("all_columns_x")]
-            elif label_col[0] == self.form_data.get("all_columns_y"):  # type: ignore
+            elif label_col[0] == self.form_data.get("all_columns_y"):
                 metric_col = df[self.form_data.get("all_columns_y")]
             else:
-                metric_col = df[label_col[0]]  # type: ignore
+                metric_col = df[label_col[0]]
         point_radius_col = (
             [None] * len(df.index)
             if self.form_data.get("point_radius") == "Auto"
@@ -2662,7 +2668,7 @@ class RoseViz(NVD3TimeSeriesViz):
             return None
 
         data = super().get_data(df)
-        result: dict[str, list[dict[str, str]]] = {}
+        result: dict[str, list[dict[str, Any]]] = {}
         for datum in data:
             key = datum["key"]
             for val in datum["values"]:
@@ -2673,7 +2679,7 @@ class RoseViz(NVD3TimeSeriesViz):
                 result[timestamp].append(
                     {
                         "key": key,
-                        "value": value,  # type: ignore
+                        "value": value,
                         "name": ", ".join(key) if isinstance(key, list) else key,
                         "time": val["x"],
                     }
