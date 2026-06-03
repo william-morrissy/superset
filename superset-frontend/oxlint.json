@@ -296,6 +296,14 @@
     "coverage/**",
     ".git/**",
     "**/*.config.js",
-    "**/*.config.ts"
+    "**/*.config.ts",
+    "**/*.d.ts",
+    "vendor/**",
+    "docs/**",
+    "storybook-static/**",
+    "tmp/**",
+    "src/assets/images/**",
+    "src/dashboard/deprecated/**",
+    "src/temp/**"
   ]
 }
