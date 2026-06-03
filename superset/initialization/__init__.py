@@ -37,7 +37,11 @@ from flask_compress import Compress
 from flask_session import Session
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from superset.constants import CHANGE_ME_GUEST_TOKEN_JWT_SECRET, CHANGE_ME_SECRET_KEY
+from superset.constants import (
+    CHANGE_ME_GUEST_TOKEN_JWT_SECRET,
+    CHANGE_ME_SECRET_KEY,
+    DEFAULT_SECRET_KEYS,
+)
 from superset.databases.utils import make_url_safe
 from superset.extensions import (
     _event_logger,
@@ -691,6 +695,38 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         )
         sys.exit(1)
 
+    def check_default_secrets(self) -> None:
+        """Warn or refuse to start when known default secrets are unchanged."""
+        is_non_production = (
+            self.superset_app.debug or self.superset_app.config["TESTING"] or is_test()
+        )
+        offending: list[str] = []
+        for key, default_value in DEFAULT_SECRET_KEYS.items():
+            if self.config.get(key) == default_value:
+                offending.append(key)
+
+        if not offending:
+            return
+
+        keys_str = ", ".join(offending)
+        warning = (
+            f"Default secret(s) detected for: {keys_str}.\n"
+            "These values are publicly known and must be changed before "
+            "running in production.\n"
+            "Please override them in superset_config.py with strong random values."
+        )
+        self._log_config_warning(warning)
+
+        if is_non_production:
+            return
+
+        if os.environ.get("SUPERSET_ENV") == "production":
+            logger.error(
+                "Refusing to start in production with default secret(s): %s",
+                keys_str,
+            )
+            sys.exit(1)
+
     def configure_session(self) -> None:
         if self.config["SESSION_SERVER_SIDE"]:
             Session(self.superset_app)
@@ -776,6 +812,7 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         # conditionally
         self.configure_feature_flags()
         self.check_guest_token_secret()
+        self.check_default_secrets()
         self.configure_db_encrypt()
         self.setup_db()
 

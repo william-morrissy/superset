@@ -257,3 +257,114 @@ class TestCreateAppRoot:
 
         assert isinstance(app.wsgi_app, AppRootMiddleware)
         assert app.wsgi_app.app_root == "/from-param"
+
+
+class TestCheckDefaultSecrets:
+    """Tests for SupersetAppInitializer.check_default_secrets."""
+
+    def _make_initializer(
+        self,
+        config_overrides: dict[str, str] | None = None,
+        debug: bool = False,
+    ) -> SupersetAppInitializer:
+        mock_app = MagicMock()
+        base_config: dict[str, str | bool] = {
+            "SMTP_PASSWORD": "my-real-password",
+            "GLOBAL_ASYNC_QUERIES_JWT_SECRET": "a-very-long-real-secret-key-here",
+            "TESTING": False,
+        }
+        if config_overrides:
+            base_config.update(config_overrides)
+        mock_app.config = base_config
+        mock_app.debug = debug
+        return SupersetAppInitializer(mock_app)
+
+    def test_no_warning_when_secrets_are_changed(self):
+        """No warning when all secrets differ from defaults."""
+        initializer = self._make_initializer()
+        with patch("superset.initialization.logger") as mock_logger:
+            initializer.check_default_secrets()
+        mock_logger.warning.assert_not_called()
+
+    @patch("superset.initialization.is_test", return_value=False)
+    @patch("superset.initialization.logger")
+    def test_warns_when_default_smtp_password(self, mock_logger, mock_is_test):
+        """Logs warning when SMTP_PASSWORD is the default value."""
+        initializer = self._make_initializer(
+            config_overrides={"SMTP_PASSWORD": "superset"}, debug=True
+        )
+        initializer.check_default_secrets()
+        warning_calls = [
+            call
+            for call in mock_logger.warning.call_args_list
+            if "SMTP_PASSWORD" in str(call)
+        ]
+        assert len(warning_calls) > 0
+
+    @patch("superset.initialization.is_test", return_value=False)
+    @patch("superset.initialization.logger")
+    def test_warns_when_default_async_jwt_secret(self, mock_logger, mock_is_test):
+        """Logs warning when GLOBAL_ASYNC_QUERIES_JWT_SECRET is default."""
+        initializer = self._make_initializer(
+            config_overrides={
+                "GLOBAL_ASYNC_QUERIES_JWT_SECRET": "test-secret-change-me"
+            },
+            debug=True,
+        )
+        initializer.check_default_secrets()
+        warning_calls = [
+            call
+            for call in mock_logger.warning.call_args_list
+            if "GLOBAL_ASYNC_QUERIES_JWT_SECRET" in str(call)
+        ]
+        assert len(warning_calls) > 0
+
+    @patch.dict(os.environ, {"SUPERSET_ENV": "production"})
+    @patch("superset.initialization.is_test", return_value=False)
+    @patch("superset.initialization.logger")
+    def test_exits_in_production_with_default_secrets(self, mock_logger, mock_is_test):
+        """sys.exit(1) when SUPERSET_ENV=production and defaults are present."""
+        initializer = self._make_initializer(
+            config_overrides={"SMTP_PASSWORD": "superset"}
+        )
+        with patch("sys.exit") as mock_exit:
+            initializer.check_default_secrets()
+        mock_exit.assert_called_once_with(1)
+
+    @patch.dict(os.environ, {"SUPERSET_ENV": "production"})
+    @patch("superset.initialization.is_test", return_value=False)
+    @patch("superset.initialization.logger")
+    def test_does_not_exit_when_secrets_changed_in_production(
+        self, mock_logger, mock_is_test
+    ):
+        """No exit in production when all secrets are overridden."""
+        initializer = self._make_initializer()
+        with patch("sys.exit") as mock_exit:
+            initializer.check_default_secrets()
+        mock_exit.assert_not_called()
+
+    @patch.dict(os.environ, {"SUPERSET_ENV": "production"})
+    @patch("superset.initialization.is_test", return_value=False)
+    @patch("superset.initialization.logger")
+    def test_does_not_exit_in_debug_mode(self, mock_logger, mock_is_test):
+        """Does not exit in debug mode even with default secrets."""
+        initializer = self._make_initializer(
+            config_overrides={"SMTP_PASSWORD": "superset"}, debug=True
+        )
+        with patch("sys.exit") as mock_exit:
+            initializer.check_default_secrets()
+        mock_exit.assert_not_called()
+
+    @patch("superset.initialization.is_test", return_value=True)
+    @patch("superset.initialization.logger")
+    def test_does_not_exit_during_tests(self, mock_logger, mock_is_test):
+        """Does not exit when is_test() returns True."""
+        initializer = self._make_initializer(
+            config_overrides={"SMTP_PASSWORD": "superset"}
+        )
+        with (
+            patch.dict(os.environ, {"SUPERSET_ENV": "production"}),
+            patch("sys.exit") as mock_exit,
+        ):
+            initializer.check_default_secrets()
+        mock_exit.assert_not_called()
