@@ -37,7 +37,11 @@ from flask_compress import Compress
 from flask_session import Session
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from superset.constants import CHANGE_ME_GUEST_TOKEN_JWT_SECRET, CHANGE_ME_SECRET_KEY
+from superset.constants import (
+    CHANGE_ME_GUEST_TOKEN_JWT_SECRET,
+    CHANGE_ME_SECRET_KEY,
+    DEFAULT_SECRET_VALUES,
+)
 from superset.databases.utils import make_url_safe
 from superset.extensions import (
     _event_logger,
@@ -691,6 +695,47 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         )
         sys.exit(1)
 
+    def check_default_secrets(self) -> None:
+        """Warn (or refuse to start in production) when secrets hold default values.
+
+        Iterates over DEFAULT_SECRET_VALUES and checks whether the running
+        configuration still uses any of the hard-coded insecure defaults.
+        In debug/testing mode a loud WARNING is emitted; otherwise the
+        application exits to prevent running with known-bad secrets.
+        """
+        is_non_production = (
+            self.superset_app.debug
+            or self.superset_app.config.get("TESTING")
+            or is_test()
+        )
+        insecure_keys: list[str] = []
+        for key, default_value in DEFAULT_SECRET_VALUES.items():
+            if self.config.get(key) == default_value:
+                insecure_keys.append(key)
+
+        if not insecure_keys:
+            return
+
+        key_list = ", ".join(insecure_keys)
+        warning = (
+            f"The following config values still use insecure defaults: "
+            f"{key_list}\n"
+            "These must be changed to strong random values before running "
+            "in production.\n"
+            "Generate a secure value with: openssl rand -base64 42"
+        )
+        self._log_config_warning(warning)
+
+        if is_non_production:
+            logger.warning(
+                "Insecure default secrets detected in non-production mode: %s",
+                key_list,
+            )
+            return
+
+        logger.error("Refusing to start due to insecure default secrets: %s", key_list)
+        sys.exit(1)
+
     def configure_session(self) -> None:
         if self.config["SESSION_SERVER_SIDE"]:
             Session(self.superset_app)
@@ -776,6 +821,7 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         # conditionally
         self.configure_feature_flags()
         self.check_guest_token_secret()
+        self.check_default_secrets()
         self.configure_db_encrypt()
         self.setup_db()
 

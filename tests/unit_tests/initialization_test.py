@@ -18,9 +18,15 @@
 import os
 from unittest.mock import MagicMock, patch
 
+import pytest
 from sqlalchemy.exc import OperationalError
 
 from superset.app import AppRootMiddleware, create_app, SupersetApp
+from superset.constants import (
+    CHANGE_ME_GUEST_TOKEN_JWT_SECRET,
+    CHANGE_ME_SECRET_KEY,
+    DEFAULT_SECRET_VALUES,
+)
 from superset.initialization import SupersetAppInitializer
 
 
@@ -257,3 +263,112 @@ class TestCreateAppRoot:
 
         assert isinstance(app.wsgi_app, AppRootMiddleware)
         assert app.wsgi_app.app_root == "/from-param"
+
+
+class TestCheckDefaultSecrets:
+    """Tests for SupersetAppInitializer.check_default_secrets()."""
+
+    def _make_initializer(
+        self, config: dict[str, object], debug: bool = False, testing: bool = False
+    ) -> SupersetAppInitializer:
+        mock_app = MagicMock()
+        mock_app.debug = debug
+        mock_app.config = config
+        config.setdefault("TESTING", testing)
+        initializer = SupersetAppInitializer(mock_app)
+        return initializer
+
+    @patch("superset.initialization.logger")
+    def test_no_warning_when_all_secrets_changed(self, mock_logger: MagicMock) -> None:
+        """No warning or exit when all secrets are overridden."""
+        config = {
+            "SECRET_KEY": "a-very-secure-production-key-1234567890",
+            "GUEST_TOKEN_JWT_SECRET": "another-secure-token-abcdefgh",
+            "SMTP_PASSWORD": "real-smtp-password",
+            "GLOBAL_ASYNC_QUERIES_JWT_SECRET": "a" * 32,
+            "TESTING": False,
+        }
+        initializer = self._make_initializer(config, debug=False)
+        # Should not raise or exit
+        initializer.check_default_secrets()
+        # _log_config_warning should not have been called
+        mock_logger.warning.assert_not_called()
+        mock_logger.error.assert_not_called()
+
+    @patch("superset.initialization.logger")
+    def test_warning_in_debug_mode_with_defaults(self, mock_logger: MagicMock) -> None:
+        """Emits warning but does not exit in debug mode."""
+        config = {
+            "SECRET_KEY": CHANGE_ME_SECRET_KEY,
+            "GUEST_TOKEN_JWT_SECRET": CHANGE_ME_GUEST_TOKEN_JWT_SECRET,
+            "SMTP_PASSWORD": "superset",
+            "GLOBAL_ASYNC_QUERIES_JWT_SECRET": "test-secret-change-me",
+            "TESTING": False,
+        }
+        initializer = self._make_initializer(config, debug=True)
+        # Should not raise SystemExit
+        initializer.check_default_secrets()
+        # Should log warning about insecure secrets
+        mock_logger.warning.assert_called()
+        warning_calls = [str(c) for c in mock_logger.warning.call_args_list]
+        assert any("Insecure default secrets" in c for c in warning_calls)
+
+    @patch("superset.initialization.logger")
+    def test_warning_in_testing_mode_with_defaults(
+        self, mock_logger: MagicMock
+    ) -> None:
+        """Emits warning but does not exit in testing mode."""
+        config = {
+            "SECRET_KEY": CHANGE_ME_SECRET_KEY,
+            "GUEST_TOKEN_JWT_SECRET": CHANGE_ME_GUEST_TOKEN_JWT_SECRET,
+            "SMTP_PASSWORD": "superset",
+            "GLOBAL_ASYNC_QUERIES_JWT_SECRET": "test-secret-change-me",
+            "TESTING": True,
+        }
+        initializer = self._make_initializer(config, debug=False, testing=True)
+        # Should not raise SystemExit
+        initializer.check_default_secrets()
+        mock_logger.warning.assert_called()
+
+    @patch("superset.initialization.is_test", return_value=False)
+    @patch("superset.initialization.logger")
+    def test_exits_in_production_with_defaults(
+        self, mock_logger: MagicMock, mock_is_test: MagicMock
+    ) -> None:
+        """Calls sys.exit(1) in production mode when defaults are detected."""
+        config = {
+            "SECRET_KEY": CHANGE_ME_SECRET_KEY,
+            "GUEST_TOKEN_JWT_SECRET": "secure-override",
+            "SMTP_PASSWORD": "superset",
+            "GLOBAL_ASYNC_QUERIES_JWT_SECRET": "test-secret-change-me",
+            "TESTING": False,
+        }
+        initializer = self._make_initializer(config, debug=False)
+        with pytest.raises(SystemExit) as exc_info:
+            initializer.check_default_secrets()
+        assert exc_info.value.code == 1
+        mock_logger.error.assert_called()
+
+    @patch("superset.initialization.logger")
+    def test_partial_defaults_detected(self, mock_logger: MagicMock) -> None:
+        """Only keys still at default are reported."""
+        config = {
+            "SECRET_KEY": "safe-key-override",
+            "GUEST_TOKEN_JWT_SECRET": "safe-guest-override",
+            "SMTP_PASSWORD": "superset",  # still default
+            "GLOBAL_ASYNC_QUERIES_JWT_SECRET": "a" * 32,
+            "TESTING": False,
+        }
+        initializer = self._make_initializer(config, debug=True)
+        initializer.check_default_secrets()
+        warning_calls = [str(c) for c in mock_logger.warning.call_args_list]
+        joined = " ".join(warning_calls)
+        assert "SMTP_PASSWORD" in joined
+        assert "SECRET_KEY" not in joined
+
+    def test_default_secret_values_contains_expected_keys(self) -> None:
+        """DEFAULT_SECRET_VALUES includes the four required entries."""
+        assert "SECRET_KEY" in DEFAULT_SECRET_VALUES
+        assert "GUEST_TOKEN_JWT_SECRET" in DEFAULT_SECRET_VALUES
+        assert "SMTP_PASSWORD" in DEFAULT_SECRET_VALUES
+        assert "GLOBAL_ASYNC_QUERIES_JWT_SECRET" in DEFAULT_SECRET_VALUES
