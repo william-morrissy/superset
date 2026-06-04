@@ -1679,10 +1679,10 @@ class DeckGLMultiLayer(BaseViz):
             form_data = slc.form_data
             form_data = self._apply_layer_filtering(form_data, layer_index)
 
-            viz_type_name = form_data.get("viz_type")
+            viz_type_name: str | None = form_data.get("viz_type")
             viz_class = viz_types.get(viz_type_name)
-            if not viz_class:
-                continue  # skip unknown viz types
+            if not viz_class or viz_type_name is None:
+                continue
 
             viz_instance = viz_class(datasource=slc.datasource, form_data=form_data)
             payload = viz_instance.get_payload()
@@ -2736,7 +2736,7 @@ class PartitionViz(NVD3TimeSeriesViz):
             "point_diff": [pd.Series.sub, lambda a, b, fill_value: a - b],
             "point_factor": [pd.Series.div, lambda a, b, fill_value: a / float(b)],
             "point_percent": [
-                lambda a, b, fill_value=0: a.div(b, fill_value=fill_value) - 1,
+                lambda a, b, fill_value=0: a.div(b, fill_value=fill_value) - 1,  # type: ignore[misc]
                 lambda a, b, fill_value: a / float(b) - 1,
             ],
         }[time_op]
