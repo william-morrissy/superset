@@ -293,9 +293,18 @@
     "lib/**",
     "esm/**",
     "*.min.js",
+    "*.d.ts",
     "coverage/**",
     ".git/**",
     "**/*.config.js",
-    "**/*.config.ts"
+    "**/*.config.ts",
+    "**/*.sh",
+    "src/assets/images/**",
+    "vendor/**",
+    "docs/**",
+    "src/dashboard/deprecated/**",
+    "src/temp/**",
+    "tmp/**",
+    "storybook-static/**"
   ]
 }

@@ -136,7 +136,7 @@ async function runOxlintAndProcess() {
     try {
       // Run ESLint and capture output directly
       eslintOutput = execSync(
-        'npx eslint --no-eslintrc --config .eslintrc.minimal.js --no-inline-config --format json src',
+        'npx eslint --no-config-lookup --config eslint.config.minimal.js --no-inline-config --format json src',
         {
           encoding: 'utf8',
           maxBuffer: 50 * 1024 * 1024,
