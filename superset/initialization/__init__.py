@@ -691,6 +691,31 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         )
         sys.exit(1)
 
+    def check_default_secrets(self) -> None:
+        """Warn or refuse to start when secrets still hold their default values."""
+        insecure_defaults: dict[str, str] = self.config.get(
+            "INSECURE_SECRET_DEFAULTS", {}
+        )
+        is_production = os.environ.get("SUPERSET_ENV") == "production"
+
+        for key, default_value in insecure_defaults.items():
+            actual_value = self.config.get(key)
+            if actual_value is None or actual_value != default_value:
+                continue
+
+            message = (
+                f"{key} has not been changed from its default value.\n"
+                "The default value is publicly known and must be replaced "
+                "before running in production.\n"
+                "Set a strong random value in superset_config.py:\n"
+                f"  {key} = '<your-secure-value>'"
+            )
+            self._log_config_warning(message)
+
+            if is_production:
+                logger.error("Refusing to start in production with insecure %s", key)
+                sys.exit(1)
+
     def configure_session(self) -> None:
         if self.config["SESSION_SERVER_SIDE"]:
             Session(self.superset_app)
@@ -776,6 +801,7 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         # conditionally
         self.configure_feature_flags()
         self.check_guest_token_secret()
+        self.check_default_secrets()
         self.configure_db_encrypt()
         self.setup_db()
 
