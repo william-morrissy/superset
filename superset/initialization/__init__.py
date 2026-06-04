@@ -691,6 +691,44 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         )
         sys.exit(1)
 
+    def check_default_secrets(self) -> None:
+        """Warn or refuse to start when config values match known insecure defaults.
+
+        Iterates over ``INSECURE_SECRET_DEFAULTS`` (a mapping of config key to
+        its placeholder value) and emits a loud warning for every match.  In
+        non-debug / non-test mode the process exits, mirroring the behaviour of
+        ``check_secret_key``.
+        """
+        insecure_defaults: dict[str, str] = self.config.get(
+            "INSECURE_SECRET_DEFAULTS", {}
+        )
+        is_safe_env = (
+            self.superset_app.debug or self.superset_app.config["TESTING"] or is_test()
+        )
+
+        for key, default_value in insecure_defaults.items():
+            current_value = self.config.get(key)
+            if current_value != default_value:
+                continue
+
+            self._log_config_warning(
+                f"{key} has not been changed from its default value.\n"
+                "The default value is publicly known and must be replaced "
+                "before running in production.\n"
+                "Set a strong random value in superset_config.py:\n"
+                f"  {key} = '<a strong random value>'"
+            )
+
+            if is_safe_env:
+                continue
+
+            if os.environ.get("SUPERSET_ENV") == "production":
+                logger.error(
+                    "Refusing to start due to insecure default value for %s",
+                    key,
+                )
+                sys.exit(1)
+
     def configure_session(self) -> None:
         if self.config["SESSION_SERVER_SIDE"]:
             Session(self.superset_app)
@@ -776,6 +814,7 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         # conditionally
         self.configure_feature_flags()
         self.check_guest_token_secret()
+        self.check_default_secrets()
         self.configure_db_encrypt()
         self.setup_db()
 

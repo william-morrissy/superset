@@ -2625,6 +2625,16 @@ elif importlib.util.find_spec("superset_config"):
         logger.exception("Found but failed to import local superset_config")
         raise
 
+# Known insecure default secret values that must be changed before production use.
+# Each entry maps a config key to the placeholder value shipped in this file or
+# in superset/constants.py.  The startup validator in
+# superset/initialization/__init__.py iterates over this mapping and emits a loud
+# warning (or refuses to start in production) when any value still matches.
+INSECURE_SECRET_DEFAULTS: dict[str, str] = {
+    "SMTP_PASSWORD": "superset",
+    "GLOBAL_ASYNC_QUERIES_JWT_SECRET": "test-secret-change-me",
+}
+
 # Final environment variable processing - must be at the very end
 # to override any config file assignments
 ENV_VAR_KEYS = {

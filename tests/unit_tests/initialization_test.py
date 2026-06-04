@@ -190,6 +190,152 @@ class TestSupersetAppInitializer:
         )
 
 
+class TestCheckDefaultSecrets:
+    def _make_initializer(
+        self,
+        insecure_defaults: dict[str, str],
+        config_overrides: dict[str, object] | None = None,
+        debug: bool = False,
+        testing: bool = False,
+    ) -> SupersetAppInitializer:
+        mock_app = MagicMock()
+        cfg: dict[str, object] = {
+            "INSECURE_SECRET_DEFAULTS": insecure_defaults,
+            "TESTING": testing,
+        }
+        if config_overrides:
+            cfg.update(config_overrides)
+        mock_app.config = cfg
+        mock_app.debug = debug
+        initializer = SupersetAppInitializer(mock_app)
+        return initializer
+
+    @patch("superset.initialization.is_test", return_value=True)
+    @patch("superset.initialization.logger")
+    def test_check_default_secrets_warns_in_test_mode(
+        self, mock_logger: MagicMock, mock_is_test: MagicMock
+    ) -> None:
+        """Matching default values emit a warning but do not exit in test mode."""
+        initializer = self._make_initializer(
+            insecure_defaults={"SMTP_PASSWORD": "superset"},
+            config_overrides={"SMTP_PASSWORD": "superset"},
+        )
+        # Should not raise / sys.exit
+        initializer.check_default_secrets()
+        mock_logger.warning.assert_any_call(
+            "SMTP_PASSWORD has not been changed from its default value.\n"
+            "The default value is publicly known and must be replaced "
+            "before running in production.\n"
+            "Set a strong random value in superset_config.py:\n"
+            "  SMTP_PASSWORD = '<a strong random value>'"
+        )
+
+    @patch("superset.initialization.is_test", return_value=True)
+    @patch("superset.initialization.logger")
+    def test_check_default_secrets_skips_changed_values(
+        self, mock_logger: MagicMock, mock_is_test: MagicMock
+    ) -> None:
+        """Non-matching values should not trigger any warning."""
+        initializer = self._make_initializer(
+            insecure_defaults={"SMTP_PASSWORD": "superset"},
+            config_overrides={"SMTP_PASSWORD": "my-real-password"},
+        )
+        initializer.check_default_secrets()
+        for call in mock_logger.warning.call_args_list:
+            assert "SMTP_PASSWORD" not in str(call)
+
+    @patch("superset.initialization.is_test", return_value=False)
+    @patch("superset.initialization.logger")
+    def test_check_default_secrets_exits_in_production(
+        self, mock_logger: MagicMock, mock_is_test: MagicMock
+    ) -> None:
+        """In production mode, matching defaults should cause sys.exit(1)."""
+        initializer = self._make_initializer(
+            insecure_defaults={"SMTP_PASSWORD": "superset"},
+            config_overrides={"SMTP_PASSWORD": "superset"},
+            debug=False,
+            testing=False,
+        )
+        with (
+            patch.dict(os.environ, {"SUPERSET_ENV": "production"}),
+            patch("superset.initialization.sys") as mock_sys,
+        ):
+            initializer.check_default_secrets()
+            mock_sys.exit.assert_called_once_with(1)
+
+    @patch("superset.initialization.is_test", return_value=False)
+    @patch("superset.initialization.logger")
+    def test_check_default_secrets_warns_only_outside_production(
+        self, mock_logger: MagicMock, mock_is_test: MagicMock
+    ) -> None:
+        """Outside production (and not debug/test), warn but do not exit."""
+        initializer = self._make_initializer(
+            insecure_defaults={"SMTP_PASSWORD": "superset"},
+            config_overrides={"SMTP_PASSWORD": "superset"},
+            debug=False,
+            testing=False,
+        )
+        env = os.environ.copy()
+        env.pop("SUPERSET_ENV", None)
+        with patch.dict(os.environ, env, clear=True):
+            initializer.check_default_secrets()
+        mock_logger.warning.assert_any_call(
+            "SMTP_PASSWORD has not been changed from its default value.\n"
+            "The default value is publicly known and must be replaced "
+            "before running in production.\n"
+            "Set a strong random value in superset_config.py:\n"
+            "  SMTP_PASSWORD = '<a strong random value>'"
+        )
+        mock_logger.error.assert_not_called()
+
+    @patch("superset.initialization.is_test", return_value=True)
+    @patch("superset.initialization.logger")
+    def test_check_default_secrets_handles_multiple_keys(
+        self, mock_logger: MagicMock, mock_is_test: MagicMock
+    ) -> None:
+        """Multiple insecure defaults should each produce a warning."""
+        initializer = self._make_initializer(
+            insecure_defaults={
+                "SMTP_PASSWORD": "superset",
+                "GLOBAL_ASYNC_QUERIES_JWT_SECRET": "test-secret-change-me",
+            },
+            config_overrides={
+                "SMTP_PASSWORD": "superset",
+                "GLOBAL_ASYNC_QUERIES_JWT_SECRET": "test-secret-change-me",
+            },
+        )
+        initializer.check_default_secrets()
+        warning_texts = [str(c) for c in mock_logger.warning.call_args_list]
+        assert any("SMTP_PASSWORD" in t for t in warning_texts)
+        assert any("GLOBAL_ASYNC_QUERIES_JWT_SECRET" in t for t in warning_texts)
+
+    @patch("superset.initialization.is_test", return_value=True)
+    @patch("superset.initialization.logger")
+    def test_check_default_secrets_skips_when_empty(
+        self, mock_logger: MagicMock, mock_is_test: MagicMock
+    ) -> None:
+        """Empty INSECURE_SECRET_DEFAULTS should produce no warnings."""
+        initializer = self._make_initializer(insecure_defaults={})
+        initializer.check_default_secrets()
+        for call in mock_logger.warning.call_args_list:
+            assert "default value" not in str(call)
+
+    @patch("superset.initialization.is_test", return_value=True)
+    @patch("superset.initialization.logger")
+    def test_check_default_secrets_debug_mode_no_exit(
+        self, mock_logger: MagicMock, mock_is_test: MagicMock
+    ) -> None:
+        """Debug mode should warn but never exit, even in production env."""
+        initializer = self._make_initializer(
+            insecure_defaults={"SMTP_PASSWORD": "superset"},
+            config_overrides={"SMTP_PASSWORD": "superset"},
+            debug=True,
+        )
+        with patch.dict(os.environ, {"SUPERSET_ENV": "production"}):
+            initializer.check_default_secrets()
+        mock_logger.error.assert_not_called()
+
+
 class TestCreateAppRoot:
     """Test app root resolution precedence in create_app."""
 
