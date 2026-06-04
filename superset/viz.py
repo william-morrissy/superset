@@ -909,8 +909,9 @@ class BubbleViz(NVD3Viz):
         df["y"] = df[[utils.get_metric_name(self.y_metric)]]
         df["size"] = df[[utils.get_metric_name(self.z_metric)]]
         df["shape"] = "circle"
-        series_col = cast(Column, self.series)
-        df["group"] = df[[get_column_name(series_col)]]
+        if self.series is None:
+            raise QueryObjectValidationError(_("Pick a metric for x, y and size"))
+        df["group"] = df[[get_column_name(self.series)]]
 
         series: dict[Any, list[Any]] = defaultdict(list)
         for row in df.to_dict(orient="records"):
@@ -1280,7 +1281,8 @@ class CountryMapViz(BaseViz):
         if df.empty:
             return None
         entity = self.form_data.get("entity")
-        assert entity is not None
+        if entity is None:
+            raise QueryObjectValidationError(_("Must provide ISO codes"))
         cols = get_column_names([entity])
         metric = self.metric_labels[0]
         cols += [metric]
@@ -1315,7 +1317,8 @@ class WorldMapViz(BaseViz):
         from superset.examples import countries
 
         entity = self.form_data.get("entity")
-        assert entity is not None
+        if entity is None:
+            raise QueryObjectValidationError(_("Entity must be specified"))
         cols = get_column_names([entity])
         metric = utils.get_metric_name(self.form_data["metric"])
         secondary_metric = (
