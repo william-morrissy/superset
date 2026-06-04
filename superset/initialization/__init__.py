@@ -37,7 +37,12 @@ from flask_compress import Compress
 from flask_session import Session
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from superset.constants import CHANGE_ME_GUEST_TOKEN_JWT_SECRET, CHANGE_ME_SECRET_KEY
+from superset.constants import (
+    CHANGE_ME_GUEST_TOKEN_JWT_SECRET,
+    CHANGE_ME_SECRET_KEY,
+    DEFAULT_ASYNC_QUERIES_JWT_SECRET,
+    DEFAULT_SMTP_PASSWORD,
+)
 from superset.databases.utils import make_url_safe
 from superset.extensions import (
     _event_logger,
@@ -691,6 +696,37 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         )
         sys.exit(1)
 
+    def check_default_secrets(self) -> None:
+        """Warn or raise when configuration secrets still hold default values."""
+        is_non_production = (
+            self.superset_app.debug or self.superset_app.config["TESTING"] or is_test()
+        )
+        is_production = os.environ.get("SUPERSET_ENV") == "production"
+
+        default_secrets: dict[str, tuple[str, str]] = {
+            "SMTP_PASSWORD": (
+                DEFAULT_SMTP_PASSWORD,
+                "SMTP_PASSWORD still uses the default value. "
+                "Set a real password in superset_config.py if email "
+                "alerts/reports are enabled.",
+            ),
+            "GLOBAL_ASYNC_QUERIES_JWT_SECRET": (
+                DEFAULT_ASYNC_QUERIES_JWT_SECRET,
+                "GLOBAL_ASYNC_QUERIES_JWT_SECRET still uses the default value. "
+                "Set a strong random secret in superset_config.py:\n"
+                "  GLOBAL_ASYNC_QUERIES_JWT_SECRET = "
+                "'<output of: openssl rand -base64 42>'",
+            ),
+        }
+
+        for key, (default_value, message) in default_secrets.items():
+            if self.config.get(key) != default_value:
+                continue
+            self._log_config_warning(message)
+            if is_production and not is_non_production:
+                logger.error("Refusing to start in production with default %s", key)
+                sys.exit(1)
+
     def configure_session(self) -> None:
         if self.config["SESSION_SERVER_SIDE"]:
             Session(self.superset_app)
@@ -776,6 +812,7 @@ class SupersetAppInitializer:  # pylint: disable=too-many-public-methods
         # conditionally
         self.configure_feature_flags()
         self.check_guest_token_secret()
+        self.check_default_secrets()
         self.configure_db_encrypt()
         self.setup_db()
 

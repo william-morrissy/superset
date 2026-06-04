@@ -18,9 +18,11 @@
 import os
 from unittest.mock import MagicMock, patch
 
+import pytest
 from sqlalchemy.exc import OperationalError
 
 from superset.app import AppRootMiddleware, create_app, SupersetApp
+from superset.constants import DEFAULT_ASYNC_QUERIES_JWT_SECRET, DEFAULT_SMTP_PASSWORD
 from superset.initialization import SupersetAppInitializer
 
 
@@ -257,3 +259,107 @@ class TestCreateAppRoot:
 
         assert isinstance(app.wsgi_app, AppRootMiddleware)
         assert app.wsgi_app.app_root == "/from-param"
+
+
+class TestCheckDefaultSecrets:
+    """Tests for SupersetAppInitializer.check_default_secrets."""
+
+    def _make_initializer(
+        self,
+        smtp_password: str = "real-password",  # noqa: S107
+        async_jwt_secret: str = "a-]strong-secret-that-is-long-enough",  # noqa: S107
+        debug: bool = False,
+        testing: bool = False,
+    ) -> SupersetAppInitializer:
+        mock_app = MagicMock(spec=SupersetApp)
+        mock_app.debug = debug
+        mock_app.config = {
+            "TESTING": testing,
+            "SMTP_PASSWORD": smtp_password,
+            "GLOBAL_ASYNC_QUERIES_JWT_SECRET": async_jwt_secret,
+        }
+        return SupersetAppInitializer(mock_app)
+
+    def test_no_warning_when_secrets_are_overridden(self):
+        """No warning when all secrets have been changed from defaults."""
+        init = self._make_initializer()
+        with patch("superset.initialization.logger") as mock_logger:
+            init.check_default_secrets()
+        mock_logger.warning.assert_not_called()
+
+    def test_warns_for_default_smtp_password(self):
+        """Emits a warning when SMTP_PASSWORD still holds the default."""
+        init = self._make_initializer(smtp_password=DEFAULT_SMTP_PASSWORD, debug=True)
+        with patch("superset.initialization.logger") as mock_logger:
+            init.check_default_secrets()
+        warning_messages = [str(call) for call in mock_logger.warning.call_args_list]
+        assert any("SMTP_PASSWORD" in msg for msg in warning_messages)
+
+    def test_warns_for_default_async_jwt_secret(self):
+        """Emits a warning when GLOBAL_ASYNC_QUERIES_JWT_SECRET is default."""
+        init = self._make_initializer(
+            async_jwt_secret=DEFAULT_ASYNC_QUERIES_JWT_SECRET, debug=True
+        )
+        with patch("superset.initialization.logger") as mock_logger:
+            init.check_default_secrets()
+        warning_messages = [str(call) for call in mock_logger.warning.call_args_list]
+        assert any("GLOBAL_ASYNC_QUERIES_JWT_SECRET" in msg for msg in warning_messages)
+
+    def test_exits_in_production_with_default_smtp_password(self):
+        """Calls sys.exit(1) in production when SMTP_PASSWORD is default."""
+        init = self._make_initializer(smtp_password=DEFAULT_SMTP_PASSWORD)
+        with (
+            patch.dict(os.environ, {"SUPERSET_ENV": "production"}),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            init.check_default_secrets()
+        assert exc_info.value.code == 1
+
+    def test_exits_in_production_with_default_async_jwt_secret(self):
+        """Calls sys.exit(1) in production when async JWT secret is default."""
+        init = self._make_initializer(
+            async_jwt_secret=DEFAULT_ASYNC_QUERIES_JWT_SECRET,
+        )
+        with (
+            patch.dict(os.environ, {"SUPERSET_ENV": "production"}),
+            pytest.raises(SystemExit) as exc_info,
+        ):
+            init.check_default_secrets()
+        assert exc_info.value.code == 1
+
+    def test_does_not_exit_in_debug_mode(self):
+        """Does not exit even in production when debug mode is active."""
+        init = self._make_initializer(
+            smtp_password=DEFAULT_SMTP_PASSWORD,
+            async_jwt_secret=DEFAULT_ASYNC_QUERIES_JWT_SECRET,
+            debug=True,
+        )
+        with patch.dict(os.environ, {"SUPERSET_ENV": "production"}):
+            init.check_default_secrets()
+
+    def test_does_not_exit_in_testing_mode(self):
+        """Does not exit even in production when TESTING is True."""
+        init = self._make_initializer(
+            smtp_password=DEFAULT_SMTP_PASSWORD,
+            async_jwt_secret=DEFAULT_ASYNC_QUERIES_JWT_SECRET,
+            testing=True,
+        )
+        with patch.dict(os.environ, {"SUPERSET_ENV": "production"}):
+            init.check_default_secrets()
+
+    def test_warns_but_does_not_exit_outside_production(self):
+        """Warns but does not exit when SUPERSET_ENV is not 'production'."""
+        init = self._make_initializer(
+            smtp_password=DEFAULT_SMTP_PASSWORD,
+            async_jwt_secret=DEFAULT_ASYNC_QUERIES_JWT_SECRET,
+        )
+        with (
+            patch.dict(os.environ, {}, clear=False),
+            patch("superset.initialization.logger") as mock_logger,
+        ):
+            os.environ.pop("SUPERSET_ENV", None)
+            init.check_default_secrets()
+        mock_logger.error.assert_not_called()
+        warning_messages = [str(call) for call in mock_logger.warning.call_args_list]
+        assert any("SMTP_PASSWORD" in msg for msg in warning_messages)
+        assert any("GLOBAL_ASYNC_QUERIES_JWT_SECRET" in msg for msg in warning_messages)
