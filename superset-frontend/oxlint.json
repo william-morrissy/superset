@@ -296,6 +296,7 @@
     "coverage/**",
     ".git/**",
     "**/*.config.js",
-    "**/*.config.ts"
+    "**/*.config.ts",
+    "**/*.d.ts"
   ]
 }
