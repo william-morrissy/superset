@@ -51,7 +51,12 @@ from sqlalchemy.orm.query import Query
 from superset.advanced_data_type.plugins.internet_address import internet_address
 from superset.advanced_data_type.plugins.internet_port import internet_port
 from superset.advanced_data_type.types import AdvancedDataType
-from superset.constants import CHANGE_ME_GUEST_TOKEN_JWT_SECRET, CHANGE_ME_SECRET_KEY
+from superset.constants import (
+    CHANGE_ME_GUEST_TOKEN_JWT_SECRET,
+    CHANGE_ME_SECRET_KEY,
+    DEFAULT_ASYNC_QUERIES_JWT_SECRET,
+    DEFAULT_SMTP_PASSWORD,
+)
 from superset.jinja_context import BaseTemplateProcessor
 from superset.key_value.types import JsonKeyValueCodec
 from superset.stats_logger import DummyStatsLogger
@@ -232,6 +237,14 @@ HASH_ALGORITHM_FALLBACKS: list[Literal["md5", "sha256"]] = ["md5"]
 # Use a strong complex alphanumeric string and use a tool to help you generate
 # a sufficiently random sequence, ex: openssl rand -base64 42"
 SECRET_KEY = os.environ.get("SUPERSET_SECRET_KEY") or CHANGE_ME_SECRET_KEY
+
+# Known insecure default values for secrets that ship with this config.
+# Used by startup validation to warn (or refuse to start in production)
+# when any of these still hold their default value.
+INSECURE_SECRET_DEFAULTS: dict[str, str] = {
+    "SMTP_PASSWORD": DEFAULT_SMTP_PASSWORD,
+    "GLOBAL_ASYNC_QUERIES_JWT_SECRET": DEFAULT_ASYNC_QUERIES_JWT_SECRET,
+}
 
 # The SQLAlchemy connection string.
 SQLALCHEMY_DATABASE_URI = (
